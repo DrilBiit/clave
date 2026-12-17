@@ -613,14 +613,35 @@ function initHeroTitleHoverGlow() {
   const titleEl = document.querySelector(".hero-title");
   if (!titleEl) return;
 
+  let rect = null;
+  let rafId = null;
+  let latestX = 0;
+  let latestY = 0;
+
+  titleEl.addEventListener("pointerenter", () => {
+    rect = titleEl.getBoundingClientRect();
+  });
+
   titleEl.addEventListener("pointermove", (e) => {
-    const rect = titleEl.getBoundingClientRect();
-    titleEl.style.setProperty("--hx", `${e.clientX - rect.left}px`);
-    titleEl.style.setProperty("--hy", `${e.clientY - rect.top}px`);
-    titleEl.style.setProperty("--hero-glow", "1");
+    if (!rect) rect = titleEl.getBoundingClientRect();
+    latestX = e.clientX - rect.left;
+    latestY = e.clientY - rect.top;
+
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      titleEl.style.setProperty("--hx", `${latestX.toFixed(1)}px`);
+      titleEl.style.setProperty("--hy", `${latestY.toFixed(1)}px`);
+      titleEl.style.setProperty("--hero-glow", "1");
+    });
   });
 
   titleEl.addEventListener("pointerleave", () => {
+    rect = null;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     titleEl.style.setProperty("--hero-glow", "0");
   });
 }
@@ -1993,14 +2014,35 @@ function initNavbarScroll() {
 function bindSpotlightToElement(card) {
   if (!hasFinePointer || prefersReducedMotion) return;
 
+  let rect = null;
+  let rafId = null;
+  let latestX = 0;
+  let latestY = 0;
+
+  card.addEventListener("pointerenter", () => {
+    rect = card.getBoundingClientRect();
+  });
+
   card.addEventListener("pointermove", (e) => {
-    const rect = card.getBoundingClientRect();
-    card.style.setProperty("--mouse-x", `${e.clientX - rect.left}px`);
-    card.style.setProperty("--mouse-y", `${e.clientY - rect.top}px`);
-    card.style.setProperty("--spotlight-opacity", "1");
+    if (!rect) rect = card.getBoundingClientRect();
+    latestX = e.clientX - rect.left;
+    latestY = e.clientY - rect.top;
+
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      card.style.setProperty("--mouse-x", `${latestX.toFixed(1)}px`);
+      card.style.setProperty("--mouse-y", `${latestY.toFixed(1)}px`);
+      card.style.setProperty("--spotlight-opacity", "1");
+    });
   });
 
   card.addEventListener("pointerleave", () => {
+    rect = null;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
     card.style.setProperty("--spotlight-opacity", "0");
   });
 }
@@ -2015,94 +2057,149 @@ function initMagneticButtons() {
 
   document.querySelectorAll(".magnetic").forEach((el) => {
     const strength = 0.24;
+    let rect = null;
+    let rafId = null;
+    let latestDx = 0;
+    let latestDy = 0;
+
+    el.addEventListener("pointerenter", () => {
+      rect = el.getBoundingClientRect();
+      el.style.willChange = "transform";
+    });
 
     el.addEventListener("pointermove", (e) => {
-      const rect = el.getBoundingClientRect();
-      const dx = e.clientX - (rect.left + rect.width / 2);
-      const dy = e.clientY - (rect.top + rect.height / 2);
-      el.style.transform = `translate3d(${dx * strength}px, ${dy * strength}px, 0)`;
+      if (!rect) rect = el.getBoundingClientRect();
+      latestDx = (e.clientX - (rect.left + rect.width / 2)) * strength;
+      latestDy = (e.clientY - (rect.top + rect.height / 2)) * strength;
+
+      if (rafId !== null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        el.style.transform = `translate3d(${latestDx.toFixed(2)}px, ${latestDy.toFixed(2)}px, 0)`;
+      });
     });
 
     el.addEventListener("pointerleave", () => {
+      rect = null;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       el.style.transform = "translate3d(0, 0, 0)";
+      el.style.willChange = "auto";
     });
   });
 }
 
 function initHeroLiquidCanvas() {
-  const canvas = document.getElementById("hero-canvas");
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  const container = document.getElementById("hero-canvas");
+  const heroEl = document.getElementById("hero");
+  if (!container || !heroEl) return;
 
-  let width = 0;
-  let height = 0;
-  let mouse = { x: 0.5, y: 0.45, targetX: 0.5, targetY: 0.45 };
+  const orbEls = Array.from(container.querySelectorAll(".hero-orb"));
+  if (!orbEls.length) return;
 
-  const orbs = [
-    { baseX: 0.3, baseY: 0.38, radius: 260, color: "rgba(157, 78, 255, 0.28)", speed: 0.0007, drift: 0.08 },
-    { baseX: 0.72, baseY: 0.34, radius: 300, color: "rgba(124, 58, 237, 0.26)", speed: 0.00055, drift: 0.1 },
-    { baseX: 0.52, baseY: 0.65, radius: 220, color: "rgba(250, 204, 21, 0.08)", speed: 0.0008, drift: 0.06 }
-  ];
+  const factors = [0.1, 0.1, 0.16];
+  const mouse = { x: 0.5, y: 0.45, targetX: 0.5, targetY: 0.45 };
+  let heroRect = heroEl.getBoundingClientRect();
+  let rafId = null;
+  let isHeroVisible = true;
 
-  function resize() {
-    const rect = canvas.parentElement.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-    width = rect.width;
-    height = rect.height;
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  resize();
-  window.addEventListener("resize", resize);
-
-  if (hasFinePointer && !prefersReducedMotion) {
-    const heroEl = document.getElementById("hero");
-    heroEl?.addEventListener("pointermove", (e) => {
-      const rect = heroEl.getBoundingClientRect();
-      mouse.targetX = (e.clientX - rect.left) / rect.width;
-      mouse.targetY = (e.clientY - rect.top) / rect.height;
-    });
-  }
-
-  function drawFrame(time = 0) {
-    ctx.clearRect(0, 0, width, height);
-
-    mouse.x += (mouse.targetX - mouse.x) * 0.045;
-    mouse.y += (mouse.targetY - mouse.y) * 0.045;
-
-    orbs.forEach((orb, idx) => {
-      const offsetX = Math.sin(time * orb.speed + idx * 2.1) * orb.drift;
-      const offsetY = Math.cos(time * orb.speed * 1.15 + idx * 1.7) * orb.drift;
-      const cursorShiftX = (mouse.x - 0.5) * (idx === 2 ? 0.16 : 0.1);
-      const cursorShiftY = (mouse.y - 0.5) * (idx === 2 ? 0.16 : 0.1);
-
-      const cx = (orb.baseX + offsetX + cursorShiftX) * width;
-      const cy = (orb.baseY + offsetY + cursorShiftY) * height;
-      const r = Math.min(width, height) * (orb.radius / 680);
-
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(r, 140));
-      grad.addColorStop(0, orb.color);
-      grad.addColorStop(1, "rgba(11, 9, 18, 0)");
-
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(r, 140), 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    if (!prefersReducedMotion) {
-      requestAnimationFrame(drawFrame);
+  function applyOrbTransforms() {
+    const offsetX = mouse.x - 0.5;
+    const offsetY = mouse.y - 0.45;
+    for (let i = 0; i < orbEls.length; i++) {
+      const f = factors[i] || 0.1;
+      const tx = offsetX * f * heroRect.width;
+      const ty = offsetY * f * heroRect.height;
+      orbEls[i].style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
     }
   }
 
-  if (prefersReducedMotion) {
-    drawFrame(0);
-  } else {
-    requestAnimationFrame(drawFrame);
+  function step() {
+    const dx = mouse.targetX - mouse.x;
+    const dy = mouse.targetY - mouse.y;
+
+    if (!isHeroVisible || (Math.abs(dx) < 0.0004 && Math.abs(dy) < 0.0004)) {
+      mouse.x = mouse.targetX;
+      mouse.y = mouse.targetY;
+      applyOrbTransforms();
+      rafId = null;
+      return;
+    }
+
+    mouse.x += dx * 0.06;
+    mouse.y += dy * 0.06;
+    applyOrbTransforms();
+    rafId = requestAnimationFrame(step);
   }
+
+  function startLoop() {
+    if (rafId === null && isHeroVisible && !prefersReducedMotion) {
+      rafId = requestAnimationFrame(step);
+    }
+  }
+
+  window.addEventListener(
+    "resize",
+    () => {
+      heroRect = heroEl.getBoundingClientRect();
+      applyOrbTransforms();
+    },
+    { passive: true }
+  );
+
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        isHeroVisible = entries[0]?.isIntersecting ?? true;
+        if (!isHeroVisible && rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(heroEl);
+  }
+
+  if (hasFinePointer && !prefersReducedMotion) {
+    heroEl.addEventListener(
+      "pointerenter",
+      () => {
+        heroRect = heroEl.getBoundingClientRect();
+      },
+      { passive: true }
+    );
+
+    heroEl.addEventListener(
+      "pointermove",
+      (e) => {
+        if (!heroRect.width || !heroRect.height) {
+          heroRect = heroEl.getBoundingClientRect();
+        }
+        mouse.targetX = (e.clientX - heroRect.left) / heroRect.width;
+        mouse.targetY = (e.clientY - heroRect.top) / heroRect.height;
+        startLoop();
+      },
+      { passive: true }
+    );
+  }
+}
+
+function initProcessPipelineObserver() {
+  const pipeline = document.querySelector(".process-pipeline");
+  if (!pipeline || !("IntersectionObserver" in window)) return;
+
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const visible = entries[0]?.isIntersecting ?? true;
+      pipeline.classList.toggle("is-paused", !visible);
+    },
+    { rootMargin: "80px 0px", threshold: 0 }
+  );
+
+  observer.observe(pipeline);
 }
 
 /* =========================================================
@@ -2223,6 +2320,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initCardSpotlight();
   initMagneticButtons();
   initHeroLiquidCanvas();
+  initProcessPipelineObserver();
 
   applyLanguage(state.lang, false);
   fetchDolarBlueRate();
