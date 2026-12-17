@@ -1283,8 +1283,6 @@ function hideCategoryView(scrollTargetSelector = "#trabajo", immediate = false) 
 
     if (!scrollAnimationsInitialized) {
       initScrollAnimations();
-    } else if (window.ScrollTrigger) {
-      window.ScrollTrigger.refresh();
     }
 
     positionFilterIndicator();
@@ -2009,7 +2007,7 @@ function initNavbarScroll() {
 }
 
 /* =========================================================
-   INTERACCIONES DE CURSOR (DESKTOP) Y FONDO LÍQUIDO CANVAS 2D
+   INTERACCIONES DE CURSOR (DESKTOP) Y ORBES DEL HERO
 ========================================================= */
 function bindSpotlightToElement(card) {
   if (!hasFinePointer || prefersReducedMotion) return;
@@ -2105,6 +2103,12 @@ function initHeroLiquidCanvas() {
   let rafId = null;
   let isHeroVisible = true;
 
+  function setOrbWillChange(value) {
+    for (let i = 0; i < orbEls.length; i++) {
+      orbEls[i].style.willChange = value;
+    }
+  }
+
   function applyOrbTransforms() {
     const offsetX = mouse.x - 0.5;
     const offsetY = mouse.y - 0.45;
@@ -2124,6 +2128,7 @@ function initHeroLiquidCanvas() {
       mouse.x = mouse.targetX;
       mouse.y = mouse.targetY;
       applyOrbTransforms();
+      setOrbWillChange("auto");
       rafId = null;
       return;
     }
@@ -2136,6 +2141,7 @@ function initHeroLiquidCanvas() {
 
   function startLoop() {
     if (rafId === null && isHeroVisible && !prefersReducedMotion) {
+      setOrbWillChange("transform");
       rafId = requestAnimationFrame(step);
     }
   }
@@ -2156,6 +2162,7 @@ function initHeroLiquidCanvas() {
         if (!isHeroVisible && rafId !== null) {
           cancelAnimationFrame(rafId);
           rafId = null;
+          setOrbWillChange("auto");
         }
       },
       { threshold: 0 }
@@ -2187,23 +2194,8 @@ function initHeroLiquidCanvas() {
   }
 }
 
-function initProcessPipelineObserver() {
-  const pipeline = document.querySelector(".process-pipeline");
-  if (!pipeline || !("IntersectionObserver" in window)) return;
-
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const visible = entries[0]?.isIntersecting ?? true;
-      pipeline.classList.toggle("is-paused", !visible);
-    },
-    { rootMargin: "80px 0px", threshold: 0 }
-  );
-
-  observer.observe(pipeline);
-}
-
 /* =========================================================
-   GSAP + SCROLLTRIGGER
+   GSAP + INTERSECTION OBSERVER (SIN BUCLE rAF EN REPOSO)
 ========================================================= */
 function initScrollAnimations() {
   if (scrollAnimationsInitialized) return;
@@ -2212,9 +2204,6 @@ function initScrollAnimations() {
   if (prefersReducedMotion || typeof window.gsap === "undefined") return;
 
   const { gsap } = window;
-  if (window.ScrollTrigger) {
-    gsap.registerPlugin(window.ScrollTrigger);
-  }
 
   gsap.from(".reveal-hero", {
     y: 26,
@@ -2225,74 +2214,38 @@ function initScrollAnimations() {
     clearProps: "transform,opacity"
   });
 
-  if (window.ScrollTrigger) {
-    // Apariciones limpias al entrar en viewport
-    document.querySelectorAll(".gs-reveal").forEach((el) => {
-      gsap.from(el, {
-        y: 30,
-        opacity: 0,
-        duration: 0.8,
-        ease: "power3.out",
-        clearProps: "transform,opacity",
-        scrollTrigger: {
-          trigger: el,
-          start: "top 88%",
-          once: true
-        }
-      });
-    });
+  const revealEls = Array.from(document.querySelectorAll(".gs-reveal"));
+  if (!revealEls.length || !("IntersectionObserver" in window)) return;
 
-    // Dinamismo sutil ligado al desplazamiento (scroll parallax scrub)
-    gsap.to(".ambient-orb--1", {
-      y: 110,
-      ease: "none",
-      scrollTrigger: {
-        trigger: "body",
-        start: "top top",
-        end: "bottom bottom",
-        scrub: 1.2
-      }
-    });
-
-    gsap.to(".ambient-orb--2", {
-      y: -130,
-      ease: "none",
-      scrollTrigger: {
-        trigger: "body",
-        start: "top top",
-        end: "bottom bottom",
-        scrub: 1.2
-      }
-    });
-
-    gsap.to(".hero-content", {
-      y: -32,
-      ease: "none",
-      scrollTrigger: {
-        trigger: "#hero",
-        start: "top top",
-        end: "bottom top",
-        scrub: 0.8
-      }
-    });
-
-    document.querySelectorAll(".services-bento, .portfolio-grid, .pricing-grid, .process-pipeline").forEach((grid) => {
-      gsap.fromTo(
-        grid,
-        { y: 18 },
-        {
-          y: -18,
-          ease: "none",
-          scrollTrigger: {
-            trigger: grid,
-            start: "top bottom",
-            end: "bottom top",
-            scrub: 1.1
+  // Ocultamos inicialmente los elementos fuera de pantalla antes de revelarlos
+  const observer = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const el = entry.target;
+        observer.unobserve(el);
+        gsap.fromTo(
+          el,
+          { y: 30, opacity: 0 },
+          {
+            y: 0,
+            opacity: 1,
+            duration: 0.8,
+            ease: "power3.out",
+            clearProps: "transform,opacity"
           }
-        }
-      );
-    });
-  }
+        );
+      });
+    },
+    { rootMargin: "0px 0px -12% 0px", threshold: 0.01 }
+  );
+
+  revealEls.forEach((el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight * 0.92) return;
+    el.style.opacity = "0";
+    observer.observe(el);
+  });
 }
 
 /* =========================================================
@@ -2320,7 +2273,6 @@ document.addEventListener("DOMContentLoaded", () => {
   initCardSpotlight();
   initMagneticButtons();
   initHeroLiquidCanvas();
-  initProcessPipelineObserver();
 
   applyLanguage(state.lang, false);
   fetchDolarBlueRate();
